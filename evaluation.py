@@ -16,7 +16,7 @@ import numpy as np
 import cv2
 from torchvision import transforms
 
-from model import UFLD
+from model.model import UFLD
 
 
 class UFLDInference:
@@ -329,13 +329,41 @@ def main():
         fps_in = cap.get(cv2.CAP_PROP_FPS)
         width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))  # ADD THIS
         
         print(f'Input: {width}x{height} @ {fps_in:.1f} FPS')
+        print(f'Total frames: {total_frames}')  # ADD THIS
         
         # Create video writer if output specified
         if args.output:
-            fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-            out = cv2.VideoWriter(args.output, fourcc, fps_in, (width, height))
+            # Try different codecs for better compatibility
+            fourcc_list = [
+                ('mp4v', '.mp4'),
+                ('avc1', '.mp4'),  # H.264
+                ('X264', '.mp4'),  # H.264
+                ('MJPG', '.avi'),  # Motion JPEG
+            ]
+            
+            out = None
+            for fourcc_code, ext in fourcc_list:
+                try:
+                    fourcc = cv2.VideoWriter_fourcc(*fourcc_code)
+                    output_path = args.output if args.output.endswith(ext) else args.output + ext
+                    out = cv2.VideoWriter(output_path, fourcc, fps_in, (width, height))
+                    
+                    if out.isOpened():
+                        print(f'✓ Using codec: {fourcc_code}')
+                        args.output = output_path
+                        break
+                    else:
+                        out.release()
+                        out = None
+                except:
+                    continue
+            
+            if out is None or not out.isOpened():
+                print('ERROR: Could not create video writer')
+                sys.exit(1)
         else:
             out = None
         
@@ -343,42 +371,73 @@ def main():
         total_fps = []
         
         print('Processing... (press Q to quit)')
+        print('NOTE: Do NOT press Q if you want full video processing!')  # ADD THIS
         
-        while True:
-            ret, frame = cap.read()
-            if not ret:
-                break
-            
-            # Process frame
-            frame_vis, fps = inference.process_image(frame)
-            total_fps.append(fps)
-            
-            frame_count += 1
-            
-            # Write output
+        try:  # ADD TRY-EXCEPT
+            while True:
+                ret, frame = cap.read()
+                if not ret:
+                    break
+                
+                # Process frame
+                frame_vis, fps = inference.process_image(frame)
+                total_fps.append(fps)
+                
+                frame_count += 1
+                
+                # Progress indicator  # ADD THIS
+                if frame_count % 30 == 0:
+                    progress = (frame_count / total_frames * 100) if total_frames > 0 else 0
+                    print(f'\rProgress: {frame_count}/{total_frames} ({progress:.1f}%) - Avg FPS: {np.mean(total_fps):.1f}', end='', flush=True)
+                
+                # Write output
+                if out is not None:
+                    success = out.write(frame_vis)  # CHECK WRITE SUCCESS
+                    if not success and frame_count == 1:
+                        print('\nWARNING: Failed to write first frame!')
+                
+                # Display (optional for video processing)
+                if args.output is None:  # Only show window if not saving
+                    cv2.imshow('UFLD Detection', frame_vis)
+                    
+                    # Check for quit
+                    if cv2.waitKey(1) & 0xFF == ord('q'):
+                        print('\n\nUser interrupted! Partial video saved.')
+                        break
+        
+        except KeyboardInterrupt:
+            print('\n\nKeyboard interrupt! Saving processed frames...')
+        
+        finally:  # ENSURE CLEANUP
+            # Cleanup
+            cap.release()
             if out is not None:
-                out.write(frame_vis)
-            
-            # Display
-            cv2.imshow('UFLD Detection', frame_vis)
-            
-            # Check for quit
-            if cv2.waitKey(1) & 0xFF == ord('q'):
-                break
-        
-        # Cleanup
-        cap.release()
-        if out is not None:
-            out.release()
-        cv2.destroyAllWindows()
+                out.release()
+                print(f'\n✓ Flushing video writer...')
+            cv2.destroyAllWindows()
         
         # Stats
-        avg_fps = np.mean(total_fps)
+        avg_fps = np.mean(total_fps) if total_fps else 0
         print(f'\n✓ Processed {frame_count} frames')
         print(f'Average FPS: {avg_fps:.1f}')
         
         if args.output:
-            print(f'✓ Saved to {args.output}')
+            # Verify output file
+            if os.path.exists(args.output):
+                file_size = os.path.getsize(args.output) / (1024**2)  # MB
+                print(f'✓ Saved to {args.output} ({file_size:.2f} MB)')
+                
+                # Verify with OpenCV
+                test_cap = cv2.VideoCapture(args.output)
+                output_frames = int(test_cap.get(cv2.CAP_PROP_FRAME_COUNT))
+                test_cap.release()
+                print(f'✓ Output video has {output_frames} frames')
+                
+                if output_frames < frame_count:
+                    print(f'⚠️  WARNING: Output has fewer frames than processed! ({output_frames} vs {frame_count})')
+                    print('   Try using a different codec or format.')
+            else:
+                print(f'ERROR: Output file not created: {args.output}')
 
 
 if __name__ == '__main__':

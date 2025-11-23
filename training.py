@@ -215,8 +215,8 @@ def main():
     
     # Logging and saving
     parser.add_argument('--log_interval', type=int, default=50)
-    parser.add_argument('--save_dir', type=str, default='./checkpoints_ufld')
-    parser.add_argument('--log_dir', type=str, default='./logs_ufld')
+    parser.add_argument('--save_dir', type=str, default='./test_checkpoints')
+    parser.add_argument('--log_dir', type=str, default='./test_logs')
     parser.add_argument('--resume', type=str, default=None)
     
     # GPU settings
@@ -285,7 +285,7 @@ def main():
     )
     val_dataset = CULaneDataset(
         data_root=args.data_root,
-        split='val',
+        split='train',
         transform=val_transform
     )
     
