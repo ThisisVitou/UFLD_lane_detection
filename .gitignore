@@ -13,3 +13,4 @@ logs_ufld/*
 ## --- testing video ---
 test_videos/*
 output_videos/*
+!output_videos/test_video_result2_uncompressed.avi
