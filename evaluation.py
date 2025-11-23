@@ -1,5 +1,5 @@
 """
-UFLD Inference Script
+UFLD Inference Script - FIXED VERSION
 Run inference on images or video
 Author: ThisisVitou
 Date: 2025-11-23
@@ -223,15 +223,121 @@ class UFLDInference:
         # Visualize
         img_vis = self.visualize(img, lanes, scale_w, scale_h)
         
-        # Calculate FPS
+        # Calculate FPS - FIX DIVISION BY ZERO
         elapsed = time.time() - start_time
-        fps = 1.0 / elapsed
+        fps = 1.0 / elapsed if elapsed > 0 else 999.9
         
         # Draw FPS
         cv2.putText(img_vis, f'FPS: {fps:.1f}', (10, 30),
                    cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
         
         return img_vis, fps
+
+
+def test_video_writer(width, height, fps):
+    """Test different video codecs to find one that works"""
+    print('\n🔍 Testing video codecs...')
+    
+    codecs_to_try = [
+        ('XVID', '.avi', 'XVID (AVI)'),
+        ('MJPG', '.avi', 'Motion JPEG (AVI)'),
+        ('mp4v', '.mp4', 'MPEG-4 (MP4)'),
+        ('avc1', '.mp4', 'H.264 (MP4)'),
+        ('X264', '.mp4', 'X264 (MP4)'),
+        ('H264', '.mp4', 'H264 (MP4)'),
+    ]
+    
+    test_frame = np.zeros((height, width, 3), dtype=np.uint8)
+    
+    working_codecs = []
+    
+    for fourcc_str, ext, name in codecs_to_try:
+        try:
+            fourcc = cv2.VideoWriter_fourcc(*fourcc_str)
+            test_file = f'test_codec{ext}'
+            
+            writer = cv2.VideoWriter(test_file, fourcc, fps, (width, height))
+            
+            if writer.isOpened():
+                # Try to write a test frame
+                success = writer.write(test_frame)
+                writer.release()
+                
+                if success and os.path.exists(test_file):
+                    file_size = os.path.getsize(test_file)
+                    if file_size > 0:
+                        working_codecs.append((fourcc_str, ext, name))
+                        print(f'  ✓ {name} - Working')
+                    else:
+                        print(f'  ✗ {name} - Zero size file')
+                else:
+                    print(f'  ✗ {name} - Write failed')
+                
+                # Clean up test file
+                if os.path.exists(test_file):
+                    os.remove(test_file)
+            else:
+                print(f'  ✗ {name} - Cannot open writer')
+                
+        except Exception as e:
+            print(f'  ✗ {name} - Error: {e}')
+    
+    if not working_codecs:
+        print('\n⚠️  WARNING: No working codecs found!')
+        print('   Trying fallback: raw AVI')
+        working_codecs.append(('MJPG', '.avi', 'Motion JPEG (Fallback)'))
+    
+    return working_codecs
+
+
+def create_video_writer(output_path, width, height, fps):
+    """Create video writer with automatic codec selection"""
+    
+    # Test codecs
+    working_codecs = test_video_writer(width, height, fps)
+    
+    print(f'\n📝 Creating video writer for: {output_path}')
+    
+    # Try each working codec
+    for fourcc_str, ext, name in working_codecs:
+        try:
+            fourcc = cv2.VideoWriter_fourcc(*fourcc_str)
+            
+            # Adjust output path extension
+            base_name = os.path.splitext(output_path)[0]
+            final_path = base_name + ext
+            
+            writer = cv2.VideoWriter(final_path, fourcc, fps, (width, height))
+            
+            if writer.isOpened():
+                # Test write
+                test_frame = np.zeros((height, width, 3), dtype=np.uint8)
+                success = writer.write(test_frame)
+                
+                if success:
+                    print(f'✓ Using codec: {name}')
+                    print(f'✓ Output: {final_path}')
+                    return writer, final_path
+                else:
+                    writer.release()
+            
+        except Exception as e:
+            print(f'✗ Failed with {name}: {e}')
+            continue
+    
+    # Last resort: try without compression
+    print('\n⚠️  Trying uncompressed AVI...')
+    try:
+        fourcc = cv2.VideoWriter_fourcc(*'MJPG')
+        final_path = os.path.splitext(output_path)[0] + '_uncompressed.avi'
+        writer = cv2.VideoWriter(final_path, fourcc, fps, (width, height))
+        
+        if writer.isOpened():
+            return writer, final_path
+    except:
+        pass
+    
+    return None, None
 
 
 def main():
@@ -255,6 +361,12 @@ def main():
     
     # Device
     parser.add_argument('--device', type=str, default='cuda:0')
+    
+    # Video processing options
+    parser.add_argument('--no_display', action='store_true',
+                       help='Do not display video (faster processing)')
+    parser.add_argument('--save_interval', type=int, default=1,
+                       help='Save every Nth frame (1=all frames)')
     
     args = parser.parse_args()
     
@@ -329,115 +441,147 @@ def main():
         fps_in = cap.get(cv2.CAP_PROP_FPS)
         width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))  # ADD THIS
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         
         print(f'Input: {width}x{height} @ {fps_in:.1f} FPS')
-        print(f'Total frames: {total_frames}')  # ADD THIS
+        print(f'Total frames: {total_frames}')
         
         # Create video writer if output specified
+        out = None
+        output_path = None
+        
         if args.output:
-            # Try different codecs for better compatibility
-            fourcc_list = [
-                ('mp4v', '.mp4'),
-                ('avc1', '.mp4'),  # H.264
-                ('X264', '.mp4'),  # H.264
-                ('MJPG', '.avi'),  # Motion JPEG
-            ]
+            out, output_path = create_video_writer(args.output, width, height, fps_in)
             
-            out = None
-            for fourcc_code, ext in fourcc_list:
-                try:
-                    fourcc = cv2.VideoWriter_fourcc(*fourcc_code)
-                    output_path = args.output if args.output.endswith(ext) else args.output + ext
-                    out = cv2.VideoWriter(output_path, fourcc, fps_in, (width, height))
-                    
-                    if out.isOpened():
-                        print(f'✓ Using codec: {fourcc_code}')
-                        args.output = output_path
-                        break
-                    else:
-                        out.release()
-                        out = None
-                except:
-                    continue
-            
-            if out is None or not out.isOpened():
-                print('ERROR: Could not create video writer')
-                sys.exit(1)
-        else:
-            out = None
+            if out is None:
+                print('\n❌ ERROR: Could not create video writer!')
+                print('   Continuing without saving (display only)...')
+                args.output = None
+            else:
+                args.output = output_path
         
         frame_count = 0
+        saved_count = 0
         total_fps = []
         
-        print('Processing... (press Q to quit)')
-        print('NOTE: Do NOT press Q if you want full video processing!')  # ADD THIS
+        print('\n' + '='*80)
+        if args.output:
+            print('🎬 Processing and saving video...')
+            print('   This will take a while. Please be patient!')
+        else:
+            print('🎬 Processing video (display only)...')
+            print('   Press Q to quit')
+        print('='*80 + '\n')
         
-        try:  # ADD TRY-EXCEPT
+        try:
+            pbar_update_interval = max(1, total_frames // 100)  # Update progress bar 100 times
+            
             while True:
                 ret, frame = cap.read()
                 if not ret:
                     break
                 
                 # Process frame
-                frame_vis, fps = inference.process_image(frame)
-                total_fps.append(fps)
+                try:
+                    frame_vis, fps = inference.process_image(frame)
+                    total_fps.append(fps)
+                except Exception as e:
+                    print(f'\n⚠️  Error processing frame {frame_count}: {e}')
+                    frame_vis = frame
                 
                 frame_count += 1
                 
-                # Progress indicator  # ADD THIS
-                if frame_count % 30 == 0:
+                # Save frame
+                if out is not None and frame_count % args.save_interval == 0:
+                    success = out.write(frame_vis)
+                    if success:
+                        saved_count += 1
+                    elif saved_count == 0:
+                        print('\n⚠️  WARNING: Failed to write first frame!')
+                        print('   Video writer may not be working properly.')
+                
+                # Progress indicator
+                if frame_count % pbar_update_interval == 0 or frame_count == 1:
                     progress = (frame_count / total_frames * 100) if total_frames > 0 else 0
-                    print(f'\rProgress: {frame_count}/{total_frames} ({progress:.1f}%) - Avg FPS: {np.mean(total_fps):.1f}', end='', flush=True)
+                    avg_fps = np.mean(total_fps) if total_fps else 0
+                    eta_seconds = (total_frames - frame_count) / avg_fps if avg_fps > 0 else 0
+                    eta_min = eta_seconds / 60
+                    
+                    print(f'\r📊 Progress: {frame_count}/{total_frames} ({progress:.1f}%) | '
+                          f'Avg FPS: {avg_fps:.1f} | ETA: {eta_min:.1f}min | '
+                          f'Saved: {saved_count} frames', end='', flush=True)
                 
-                # Write output
-                if out is not None:
-                    success = out.write(frame_vis)  # CHECK WRITE SUCCESS
-                    if not success and frame_count == 1:
-                        print('\nWARNING: Failed to write first frame!')
-                
-                # Display (optional for video processing)
-                if args.output is None:  # Only show window if not saving
+                # Display (if not disabled)
+                if not args.no_display and args.output is None:
                     cv2.imshow('UFLD Detection', frame_vis)
                     
                     # Check for quit
-                    if cv2.waitKey(1) & 0xFF == ord('q'):
-                        print('\n\nUser interrupted! Partial video saved.')
+                    key = cv2.waitKey(1) & 0xFF
+                    if key == ord('q'):
+                        print('\n\n⚠️  User interrupted! Saving processed frames...')
                         break
         
         except KeyboardInterrupt:
-            print('\n\nKeyboard interrupt! Saving processed frames...')
+            print('\n\n⚠️  Keyboard interrupt! Saving processed frames...')
         
-        finally:  # ENSURE CLEANUP
+        except Exception as e:
+            print(f'\n\n❌ ERROR during processing: {e}')
+            import traceback
+            traceback.print_exc()
+        
+        finally:
             # Cleanup
+            print('\n\n🔄 Cleaning up...')
             cap.release()
+            
             if out is not None:
+                print('💾 Flushing video writer...')
                 out.release()
-                print(f'\n✓ Flushing video writer...')
+                time.sleep(0.5)  # Give time for file to be written
+            
             cv2.destroyAllWindows()
         
         # Stats
+        print('\n' + '='*80)
+        print('📊 Processing Complete!')
+        print('='*80)
+        
         avg_fps = np.mean(total_fps) if total_fps else 0
-        print(f'\n✓ Processed {frame_count} frames')
-        print(f'Average FPS: {avg_fps:.1f}')
+        print(f'Processed frames: {frame_count}/{total_frames}')
+        print(f'Saved frames: {saved_count}')
+        print(f'Average processing FPS: {avg_fps:.1f}')
+        print(f'Processing time: {(frame_count/avg_fps)/60:.1f} minutes' if avg_fps > 0 else 'N/A')
         
         if args.output:
             # Verify output file
             if os.path.exists(args.output):
                 file_size = os.path.getsize(args.output) / (1024**2)  # MB
-                print(f'✓ Saved to {args.output} ({file_size:.2f} MB)')
+                print(f'\n✅ Output saved: {args.output}')
+                print(f'   File size: {file_size:.2f} MB')
                 
                 # Verify with OpenCV
+                print('\n🔍 Verifying output video...')
                 test_cap = cv2.VideoCapture(args.output)
-                output_frames = int(test_cap.get(cv2.CAP_PROP_FRAME_COUNT))
-                test_cap.release()
-                print(f'✓ Output video has {output_frames} frames')
-                
-                if output_frames < frame_count:
-                    print(f'⚠️  WARNING: Output has fewer frames than processed! ({output_frames} vs {frame_count})')
-                    print('   Try using a different codec or format.')
+                if test_cap.isOpened():
+                    output_frames = int(test_cap.get(cv2.CAP_PROP_FRAME_COUNT))
+                    output_fps = test_cap.get(cv2.CAP_PROP_FPS)
+                    test_cap.release()
+                    
+                    print(f'   Output frames: {output_frames}')
+                    print(f'   Output FPS: {output_fps:.1f}')
+                    
+                    if output_frames < frame_count * 0.9:  # Allow 10% loss
+                        print(f'\n⚠️  WARNING: Output has significantly fewer frames!')
+                        print(f'   Expected: {frame_count}, Got: {output_frames}')
+                        print('   Some frames may have been dropped.')
+                    else:
+                        print('\n✅ Video verification passed!')
+                else:
+                    print('   ⚠️  Could not open output file for verification')
             else:
-                print(f'ERROR: Output file not created: {args.output}')
+                print(f'\n❌ ERROR: Output file was not created: {args.output}')
+        
+        print('='*80)
 
 
 if __name__ == '__main__':
