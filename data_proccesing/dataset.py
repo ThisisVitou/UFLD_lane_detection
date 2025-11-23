@@ -31,7 +31,8 @@ class CULaneDataset(Dataset):
         # List files
         list_files = {
             'train': 'list/train_gt.txt',
-            'test': 'list/test.txt'
+            'test': 'list/test.txt',
+            'val': 'list/val.txt'
         }
         
         list_file = list_files[split].replace('/', os.sep)

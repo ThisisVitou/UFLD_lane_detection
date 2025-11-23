@@ -285,7 +285,7 @@ def main():
     )
     val_dataset = CULaneDataset(
         data_root=args.data_root,
-        split='train',
+        split='val',
         transform=val_transform
     )
     

@@ -1,2 +1,9 @@
 .venv
+# --- Cache files ---
 data_proccesing/__pycache__/*
+model/__pycache__/*
+utility/__pycache__/*
+
+# --- training test checkpoints and logs ---
+test_checkpoint/*
+test_logs/*
