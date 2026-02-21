@@ -8,27 +8,27 @@ Complete implementation of UFLD for real-time lane detection, optimized for Jets
 
 ---
 
-## 📋 Overview
+## Overview
 
 UFLD is a fast lane detection method that uses row-wise classification instead of pixel-wise segmentation, making it **10x faster** than SCNN while maintaining good accuracy.
 
 ### Key Features
-- ✅ **Ultra Fast**: 50-70 FPS on Jetson Nano (vs 5-8 FPS for SCNN)
-- ✅ **Lightweight**: Same parameters as SCNN (~11M) but much faster inference
-- ✅ **CULane Dataset**: Uses same dataset as SCNN
-- ✅ **Easy Deployment**: TensorRT-friendly architecture
-- ✅ **Mixed Precision**: FP16 training support
+- **Ultra Fast**: 50-70 FPS on Jetson Nano (vs 5-8 FPS for SCNN)
+- **Lightweight**: Same parameters as SCNN (~11M) but much faster inference
+- **CULane Dataset**: Uses same dataset as SCNN
+- **Easy Deployment**: TensorRT-friendly architecture
+- **Mixed Precision**: FP16 training support
 
 ### Performance Comparison
 
 | Model | RTX 3050Ti | RTX 5090 | Jetson Nano | Accuracy (F1) |
 |-------|------------|----------|-------------|---------------|
-| SCNN | 60 FPS | 120 FPS | **5-8 FPS** ❌ | 71-73% |
-| UFLD | 90 FPS | 200 FPS | **50-70 FPS** ✅ | 68-70% |
+| SCNN | 60 FPS | 120 FPS | **5-8 FPS** | 71-73% |
+| UFLD | 90 FPS | 200 FPS | **50-70 FPS** | 68-70% |
 
 ---
 
-## 📁 File Structure
+## File Structure
 
 ```
 ufld/
@@ -48,7 +48,7 @@ ufld/
 ```
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### 1. Environment Setup
 
@@ -82,7 +82,7 @@ culane/
 
 ---
 
-## 🎓 Training
+## Training
 
 ### On RTX 3050Ti (Laptop - Quick Training)
 ```bash
@@ -143,7 +143,7 @@ python train_fast.py \
 | `--log_dir`       | ./logs_ufld         | TensorBoard log directory |
 
 ---
-### 📊 Monitoring Training
+### Monitoring Training
 
 ```bash
 # Launch TensorBoard
@@ -162,15 +162,15 @@ tensorboard --logdir ./logs_ufld --port 6006
 
 
 ---
-## 📝 License
+## License
 
 Nahh if you get in trouble with this repo, it is not my problem.
 
-## 🤝 Contributing
+## Contributing
 
 Contributions are welcome! Please open an issue or submit a pull request.
 
-## 📧 Contact
+## Contact
 
 **Author:** ThisisVitou  
 **GitHub:** [@ThisisVitou](https://github.com/ThisisVitou)
